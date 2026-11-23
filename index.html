@@ -4405,6 +4405,10 @@ function renderForm(){const v=$("#v-form");
   ${novFieldset(cur)}
   ${fieldVisitPlanHtml(cur)}
   ${inspFieldset(cur)}
+  <fieldset><legend>Application registry · one shared workflow</legend>
+    ${(()=>{const a=APPS.find(a=>a.id===cur.appId||a.pinId===cur.id);return a?`<div class="linked"><b>Application No.: ${esc(a.no||"Pending")}</b><div class="muted">The same record appears under Applications. Assessment controls remain a separate series.</div></div>`:`<div class="muted" style="font-size:12px">A GIS pin by itself is a location/inspection record, not an application. Use Create Application when a permit application has actually been received.</div>`})()}
+    <div class="row"><button class="btn small primary" id="pinAppOpen" type="button">${APPS.some(a=>a.id===cur.appId||a.pinId===cur.id)?"Open linked application":"Create / Link Application"}</button></div>
+  </fieldset>
   <fieldset><legend>Fees</legend>
     ${(()=>{const L=assessCache.filter(a=>a.pinId===cur.id);return L.length?L.map(a=>`<div class="row" style="justify-content:space-between"><span><span class="mono">${esc(a.ctrl)}</span> · ${esc(a.date)}</span><span><b>${peso(a.total)}</b> <button class="btn small" data-oa="${a.id}">Open</button></span></div>`).join(""):`<div class="muted" style="font-size:12.5px">No assessment yet. Building permit fees will be computed from this pin's data${statusOf(cur)==="none"&&cur.stage?", including surcharge based on construction stage":""}.</div>`})()}
     <div><button class="btn small primary" id="mkAssess">₱ Assess fees</button></div>
@@ -4425,6 +4429,7 @@ function renderForm(){const v=$("#v-form");
   $("#f_photo").onchange=async e=>{for(const f of e.target.files){try{cur.photos.push(await savePhoto(await shrink(f),cur))}catch(x){toast("Cannot read photo")}}renderForm()};
   v.querySelectorAll("[data-ph]").forEach(x=>x.onclick=()=>{phRemove(cur,+x.dataset.ph);renderForm()});hydratePhotos(v);
   $("#save").onclick=savePin;$("#cancel").onclick=closeForm;
+  $("#pinAppOpen").onclick=()=>pinToApplication(cur);
   $("#mkAssess").onclick=()=>assessFromPin(cur);
   v.querySelectorAll("[data-oa]").forEach(x=>x.onclick=()=>{const a=assessCache.find(y=>y.id===x.dataset.oa);if(a)openCalc(JSON.parse(JSON.stringify(a)))});
   const d=$("#del");if(d)d.onclick=()=>{confirmDel=true;renderForm()};
@@ -5274,6 +5279,7 @@ async function assessFromPin(p){
     const x=existing[0];if(!confirm(`Existing assessment control no. ${x.ctrl||"not yet assigned"} found for this pin.\nOpen this existing assessment instead of creating a duplicate?`))return;
     openCalc(JSON.parse(JSON.stringify(x)));return;
   }
+  if(!linkedApp){alert("No linked application for this GIS pin. Create/link an application first so it receives an Application No. in the Applications registry. Existing assessments can still be opened without renumbering.");await pinToApplication(p);return;}
   const a=blankAssess();if(linkedApp)a.appId=linkedApp.id;const parts=String(p.owner||"").split(",");a.family=(parts[0]||"").trim().toUpperCase();a.first=(parts.slice(1).join(",")||"").trim().toUpperCase();
   a.brgy=p.brgy||"";a.street=p.location||"";a.pinId=p.id;a.assessor=p.inspector||"";
   if(KIND_CLASS[p.kind])a.class_id=KIND_CLASS[p.kind];
@@ -6815,6 +6821,36 @@ function bindOP(a,rerender){const i=document.querySelector('#appBody [data-ap="b
 /* ---- Application ↔ map pin ---- */
 let APP_PIN_FOR=null;
 const appPinOf=a=>a&&a.pinId?pinById(a.pinId):null;
+/* v1.8.1: New Pin is not a separate application-numbering route.
+   Only an actual application saved in APPS receives an application number. */
+async function pinToApplication(p){
+  if(!p||!String(p.owner||"").trim())return alert("Enter the applicant/owner before creating an application.");
+  const linked=APPS.filter(a=>a.id===p.appId||a.pinId===p.id);
+  if(linked.length>1)return alert("Conflicting application links. Review in Applications → Data Integrity before proceeding.");
+  if(linked.length===1){
+    const a=linked[0];if(p.appId&&p.appId!==a.id)return alert("The pin link does not match its application. Review first.");
+    if(!p.appId){p.appId=a.id;await DB.put(p);const ix=pins.findIndex(x=>x.id===p.id);if(ix>=0)pins[ix]=p;}
+    if(!a.pinId){a.pinId=p.id;await appSaveQuiet(a)}
+    APPED=JSON.parse(JSON.stringify(a));closeForm();openApps();return;
+  }
+  if(p.appId)return alert("The pin references a missing application. Use Applications → Data Integrity to repair the broken link first.");
+  const pending=assessCache.filter(x=>x.pinId===p.id&&!x.deleted);
+  if(pending.length>1)return alert("Multiple assessments exist on this pin. Resolve them in Reconcile records before creating an application.");
+  // Names are not unique. When a name matches, require staff to verify the property first.
+  const n=String(p.owner).toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const possible=APPS.filter(a=>String(a.name||"").toUpperCase().replace(/[^A-Z0-9]/g,"")===n&&(!p.brgy||a.brgy===p.brgy));
+  if(possible.length){
+    alert("Possible existing application(s): " +possible.map(a=>a.no+" ("+(a.project||"no project")+")").join(", ")+". Open Applications and link this existing GIS pin after checking the actual lot/project. No new number was issued.");
+    closeForm();openApps();return;
+  }
+  if(!confirm("Create an application for "+p.owner+"?\n\nOnly proceed if the application has actually been received. Existing GIS inspection-only pins do not require application numbers."))return;
+  // Save pin first, then the user confirms and saves the APPS record. No fictitious historical date.
+  p.updated=nowISO();try{await DB.put(p)}catch(e){return alert("Cannot save GIS pin: "+e.message)}
+  const pi=pins.findIndex(x=>x.id===p.id);if(pi>=0)pins[pi]=p;else pins.push(p);
+  const kind=p.kind==="Fence"?"FN":"BP";
+  APPED={id:uid(),no:await nextAppNo(),received:today(),name:p.owner,project:pending[0]?.project||"",brgy:p.brgy||"",contact:p.contact||"",kind,cx:"",req:{},remarks:"Created from GIS pin; verify original receiving date and required documents.",pinId:p.id,created:nowISO()};
+  closeForm();drawPins();openApps();toast("Application form opened. Confirm details and Save to register the number.");
+}
 function appPinCardHtml(a){const p=appPinOf(a);const near=a.brgy?pins.filter(x=>x.brgy===a.brgy&&x.id!==a.pinId).slice(-200):[];
   return`<div class="dcard"><h3>Location on the map</h3>${p?`<p class="sub" style="margin:0 0 6px">📍 Pinned in <b>${esc(p.brgy||"")}</b> · <span class="mono">${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}</span>${p.owner&&p.owner!==a.name?` · pin: ${esc(p.owner)}`:""}</p>
     <div class="row"><button class="btn small" id="apPinGo">Show on map</button><button class="btn small" id="apPinMove">Move the pin</button><button class="btn small" id="apPinOff">Unlink</button></div>${zoneCheckHtml(a)}${PARCELS?(()=>{const pr=parcelAt(p.lat,p.lng);return pr?`<div class="sub" style="margin-top:6px">Tax map lot: <b>${esc(parcelLabel(pr))}</b></div>`:""})():""}`
@@ -8428,7 +8464,9 @@ function renderAppForm(){const a=APPED,v=$("#appBody"),i=appInfo(a),isNew=!APPS.
   $("#apBack").onclick=()=>{APPED=null;renderApps()};
   $("#apSave").onclick=async()=>{if(!a.name.trim())return toast("Enter the applicant");a.no=String(a.no||"").trim().toUpperCase();
     if(!a.no)a.no=await nextAppNo();if(APPS.some(x=>x.id!==a.id&&x.no===a.no))return alert(`${a.no} is already used by another application. Next free number: ${await nextAppNo()}`);a.updated=nowISO();const old=APPS.find(x=>x.id===a.id);const k=APPS.findIndex(x=>x.id===a.id);
-    if(k>=0)APPS[k]=a;else APPS.push(a);await saveApps();audit(k>=0?"app-status":"app-new",a.no,`${a.name} · ${appInfo(a).step}`);toast("Application saved");APPED=null;renderApps()};
+    if(k>=0)APPS[k]=a;else APPS.push(a);await saveApps();
+    if(a.pinId){const pp=pinById(a.pinId);if(pp){if(pp.appId&&pp.appId!==a.id){alert("Application saved, but the GIS pin belongs to another application. Resolve link in Data Integrity.");}else if(pp.appId!==a.id){pp.appId=a.id;try{await DB.put(pp);const pi=pins.findIndex(z=>z.id===pp.id);if(pi>=0)pins[pi]=pp}catch(err){alert("Application saved but GIS link was not saved. Reconcile the pin: "+err.message)}}}}
+    audit(k>=0?"app-status":"app-new",a.no,`${a.name} · ${appInfo(a).step}`);toast("Application saved");APPED=null;renderApps()};
   const d=$("#apDel");if(d)d.onclick=async()=>{if(a.pvTracking?.enabled||a.pvPermit?.enabled)return alert("Disable all public tracking and verification links before deleting this application.");if(!confirm("Delete this application record?"))return;APPS=APPS.filter(x=>x.id!==a.id);await saveApps();APPED=null;renderApps()};
   const as=$("#apAssess");if(as)as.onclick=async()=>{if(!a.name.trim())return toast("Enter the applicant");if(!APPS.some(x=>x.id===a.id)){a.updated=nowISO();APPS.push(a);await saveApps()}
     let x=a.assessId?assessCache.find(z=>z.id===a.assessId):null;
