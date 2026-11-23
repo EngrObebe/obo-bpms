@@ -7736,7 +7736,7 @@ async function importLgubpMdf(file){
   return LGUBP.build(T)}
 
 /* ================= Version, What's new, Help and printable user manual ================= */
-const APP_VERSION="1.7.0",APP_BUILD="2026-10-15";
+const APP_VERSION="1.8.0",APP_BUILD="2026-11-23";
 const WHATS_NEW=[
  ["1.7.0 — 2026-10-15",["New Annual Billing button: protected January commercial building registry and BPLO CSV coordination", "Import commercial candidate GIS pins as unverified, review occupancy and floor area per physical building", "Approve applicable fee schedule before generating one draft per building and year; no automatic official notices", "Issue assessments separately, record Treasurer-verified OR payments, track outstanding amounts and linked CAI", "Export annual ledger, OR register, backup JSON and print a reconciliation report; dedicated Firestore security rules"]],
  ["1.6.0 — 2026-10-15",["NOV tab: Field Action Center with scheduled inspections, NOV internal follow-ups, official deadline review, and annual inspection reviews", "Filters for overdue / today / next 7 days; CSV worklist and printable field schedule", "Pin Form: schedule and assign the next site visit with purpose and history; log actual inspection to close the scheduled visit", "NOV Form: internal next action, target date, and responsible staff, separate from official compliance deadline", "No automatic legal enforcement, inspection certification, or new public Firebase collections. Existing assessment and applicant QR portal remain unchanged"]],
@@ -8113,7 +8113,7 @@ function renderApps(){const v=$("#appBody");if(APPED){renderAppForm();return}
   const st={open:APPS.filter(a=>!appInfo(a).done).length,over:APPS.filter(a=>appInfo(a).over).length,done:APPS.filter(a=>appInfo(a).done).length,late:APPS.filter(a=>appInfo(a).late).length};
   v.innerHTML=`<div class="dash-wrap" style="max-width:1100px">
    <div class="kpis">${kpi("In process",st.open,"applications not yet released","doc","var(--brand)")}${kpi("Over the time limit",st.over,`simple ${APP_LIMIT.simple} / complex ${APP_LIMIT.complex} / highly technical ${APP_LIMIT.technical} working days`,"warn","var(--bad)")}${kpi("Post-requirements overdue",APPS.filter(a=>(appInfo(a).post||{}).overdue).length,"clearances due 30 days after release","warn","var(--bad)")}${kpi("Released",st.done,`${st.late} released late`,"check","var(--ok)")}</div>
-   <div class="dash-filters"><button class="btn primary" id="apNew">+ New application</button><a class="btn" href="track.html" target="_blank" rel="noopener noreferrer">Public tracking portal ↗</a><button class="btn" id="impReleaseOpen">Imported permits · release log</button><button class="btn" id="appReconcileOpen" title="Find and link standalone assessments and GIS pins">Reconcile records</button><label>Show<select id="apF"><option value="open" ${f==="open"?"selected":""}>In process</option><option value="over" ${f==="over"?"selected":""}>Over the time limit</option><option value="done" ${f==="done"?"selected":""}>Released</option><option value="unclaimed" ${f==="unclaimed"?"selected":""}>Ready / Unclaimed</option><option value="needs" ${f==="needs"?"selected":""}>Needs correction</option><option value="all" ${f==="all"?"selected":""}>All</option></select></label>
+   <div class="dash-filters"><button class="btn primary" id="apNew">+ New application</button><a class="btn" href="track.html" target="_blank" rel="noopener noreferrer">Public tracking portal ↗</a><button class="btn" id="impReleaseOpen">Imported permits · release log</button><button class="btn" id="appReconcileOpen" title="Find and link standalone assessments and GIS pins">Reconcile records</button><button class="btn" id="integrityOpen" title="Read-only quality checks for application, assessment, GIS pin, and permit references">Data Integrity</button><label>Show<select id="apF"><option value="open" ${f==="open"?"selected":""}>In process</option><option value="over" ${f==="over"?"selected":""}>Over the time limit</option><option value="done" ${f==="done"?"selected":""}>Released</option><option value="unclaimed" ${f==="unclaimed"?"selected":""}>Ready / Unclaimed</option><option value="needs" ${f==="needs"?"selected":""}>Needs correction</option><option value="all" ${f==="all"?"selected":""}>All</option></select></label>
      <label style="flex:1 1 220px">Search<input id="apQ" type="search" value="${esc(v.dataset.q||"")}" placeholder="Name, project, app no., permit no."></label><button class="btn" id="apCsv">Export CSV</button><button class="btn" id="apCfg">Settings</button></div>
    ${(()=>{const y=appYear(),b=appBaseOf(y),bad=APPS.filter(a=>{const n=appSeq(a.no,y);return n&&n<=b});return bad.length?`<div class="dcard" style="border-color:var(--bad)"><b>${bad.length} application no.${bad.length>1?"s":""} overlap${bad.length>1?"":"s"} LGU-BP's ${y} series.</b> LGU-BP already has ${b} application(s) this year, so OBO-BPMS's numbers should start at ${appNoOf(y,b+1)}. <button class="btn small primary" id="apRenum">Renumber</button></div>`:""})()}
    ${L.length?`<div class="tablewrap"><table class="dtable"><thead><tr><th style="text-align:left">App no.</th><th>Received</th><th style="text-align:left">Applicant</th><th style="text-align:left">Project</th><th>Stage</th><th>Next action</th><th style="text-align:left">Assigned staff</th><th>Working days</th><th>Requirements</th><th style="text-align:left">Permit</th><th style="text-align:left">Release tracking</th></tr></thead><tbody>
@@ -8121,6 +8121,7 @@ function renderApps(){const v=$("#appBody");if(APPED){renderAppForm();return}
       <td>${esc(i.step)}</td><td style="text-align:left;white-space:normal">${esc(wfNextText(a))}${a.wfDue?`<div class="muted" style="font-size:11px">Internal follow-up ${esc(a.wfDue)}</div>`:""}</td><td style="text-align:left">${esc(a.wfAssignee||"—")}</td><td><span class="chip ${i.over||i.late?"s-none":i.done?"s-permit":i.wd>=i.lim-1?"s-verify":"s-assessed"}">${i.wd} / ${i.lim}${i.wait?" · awaiting payment":i.over?" · over":i.late?" · late":""}</span></td><td>${i.missing?`<span style="color:var(--bad)">${i.missing} missing</span>`:"complete"}</td><td class="mono" style="text-align:left">${esc(a.permitNo||"")}${i.post&&i.post.overdue?` <span class="chip s-none">post-req. overdue</span>`:""}</td><td style="text-align:left">${esc(releaseState(a).label)}${releaseState(a).note?`<div class="muted">${esc(releaseState(a).note)}</div>`:""}</td></tr>`}).join("")}</tbody></table></div>`:`<div class="empty">No applications${f!=="all"?" in this view":""}. Press <b>+ New application</b> when an application is received.</div>`}</div>`;
   $("#impReleaseOpen").onclick=importReleaseOpen;
   $("#appReconcileOpen").onclick=openReconcile;
+  $("#integrityOpen").onclick=openIntegrityCenter;
   $("#apNew").onclick=async()=>{APPED={id:uid(),no:await nextAppNo(),received:today(),name:"",project:"",brgy:"",contact:"",kind:"BP",cx:"",req:{},remarks:"",created:nowISO()};renderApps()};
   $("#apRenum")&&($("#apRenum").onclick=renumberApps);
   $("#apF").onchange=e=>{v.dataset.f=e.target.value;renderApps()};$("#apQ").oninput=e=>{v.dataset.q=e.target.value;const p=e.target.selectionStart;renderApps();const q2=$("#apQ");q2.focus();q2.setSelectionRange(p,p)};
@@ -8868,6 +8869,72 @@ async function openReconcile(){
  search.oninput=draw;draw();
 }
 window.openReconcile=openReconcile;
+
+/* ===== v1.8.0 Data Integrity Center: strictly read-only =====
+   A finding is an invitation for human review, never authority to renumber,
+   delete, unlink or merge an official record. Duplicate names are only hints. */
+function integrityFindings(){
+ const findings=[];
+ const add=(severity,kind,reference,detail,action)=>findings.push({severity,kind,reference,detail,action});
+ const pinIds=new Set(pins.map(p=>String(p.id)));
+ const appIds=new Set(APPS.map(a=>String(a.id)));
+ const assessIds=new Set(assessCache.map(a=>String(a.id)));
+ const repeated=(rows,field,kind,label,level)=>{
+   const seen=new Map();
+   rows.forEach(r=>{const key=String(field(r)||'').trim().toUpperCase();if(!key)return;const all=seen.get(key)||[];all.push(r);seen.set(key,all)});
+   for(const [value,rr] of seen)if(rr.length>1)add(level,kind,value,`${rr.length} records use the same ${label}. Verify the originals before correction.`, 'Review records; do not delete or renumber automatically');
+ };
+ repeated(APPS,a=>a.no,'Application number collision','application number','Critical');
+ repeated(assessCache,a=>a.ctrl,'Assessment control collision','control number','Critical');
+ repeated(pins,p=>p.id,'GIS pin ID collision','pin ID','Critical');
+ repeated(APPS,a=>a.id,'Application ID collision','application ID','Critical');
+ repeated(assessCache,a=>a.id,'Assessment ID collision','assessment ID','Critical');
+ APPS.forEach(a=>{
+   if(a.pinId&&!pinIds.has(String(a.pinId)))add('High','Application → missing pin',a.no||a.id,'The linked GIS pin is not available in the current dataset.','Check cloud sync and original pin record');
+   if(a.assessId&&!assessIds.has(String(a.assessId)))add('High','Application → missing assessment',a.no||a.id,'Linked saved assessment not found.','Check Saved Assessments and sync status');
+   const linked=assessCache.filter(x=>String(x.appId||'')===String(a.id));
+   if(linked.length>1)add('High','Multiple assessments for application',a.no||a.id,`${linked.length} assessments reference this application.`,`Review all control numbers in Reconcile records`);
+   if(a.assessId&&linked.length&&linked.every(x=>String(x.id)!==String(a.assessId)))add('High','Conflicting assessment link',a.no||a.id,'Application assessment ID differs from assessment back-link.','Review application and assessment records');
+ });
+ assessCache.forEach(a=>{
+   const ctrl=String(a.ctrl||'').trim()||'draft';
+   if(a.appId&&!appIds.has(String(a.appId)))add('High','Assessment → missing application',ctrl,'Assessment references an application not found in current data.','Verify link and sync status');
+   if(a.pinId&&!pinIds.has(String(a.pinId)))add('High','Assessment → missing pin',ctrl,'Assessment references a GIS pin not found in current data.','Verify original GIS pin');
+   if(!a.appId)add('Review','Standalone assessment',ctrl,`${[a.family,a.first].filter(Boolean).join(', ')||'Unnamed applicant'} · ${a.project||'No project name'}`,'Use Applications → Reconcile records after checking source documents');
+ });
+ pins.forEach(p=>{
+   if(p.appId&&!appIds.has(String(p.appId)))add('Review','GIS pin → missing application',p.permitNo||p.owner||p.id,'Pin has an application link that cannot be located.','Check whether this is an old imported permit without an application');
+ });
+ const appNumbers=new Map();APPS.forEach(a=>{const k=String(a.no||'').trim().toUpperCase();if(k)appNumbers.set(k,a)});
+ // Imported LGU-BP register is independent historical data: do not treat
+ // identical issued permit numbers across it and current applications as errors.
+ return findings.sort((a,b)=>({Critical:0,High:1,Review:2}[a.severity]??9)-({Critical:0,High:1,Review:2}[b.severity]??9));
+}
+function integrityDialog(){
+ let d=document.getElementById('integrityDlg');if(d)return d;
+ d=document.createElement('div');d.id='integrityDlg';d.className='calc';d.hidden=true;
+ d.style.cssText='z-index:9996;overflow:auto;background:#f3f6fa';
+ d.innerHTML=`<div class="calc-top"><div class="calc-title"><b>Data Integrity · Numbering & Link Audit</b><span>Read-only checks · no records are changed</span></div><button class="btn" id="integrityClose">Close</button></div><div id="integrityBody" style="max-width:1120px;margin:20px auto;padding:0 16px"></div>`;
+ document.body.appendChild(d);d.querySelector('#integrityClose').onclick=()=>{d.hidden=true;document.body.style.overflow=''};
+ return d;
+}
+async function openIntegrityCenter(){
+ try{await ADB.all()}catch(e){console.warn('Assessment refresh failed',e)}
+ const d=integrityDialog();d.hidden=false;document.body.style.overflow='hidden';
+ const data=integrityFindings(),critical=data.filter(x=>x.severity==='Critical').length,high=data.filter(x=>x.severity==='High').length;
+ const h=d.querySelector('#integrityBody');
+ h.innerHTML=`<div class="dcard"><h3>Record health snapshot</h3><p class="sub">Applications: <b>${APPS.length}</b> · Saved assessments: <b>${assessCache.length}</b> · GIS pins: <b>${pins.length}</b> · Imported permits: <b>${REG.length}</b></p><p><b>${critical}</b> critical numbering/ID conflicts · <b>${high}</b> broken or conflicting links · <b>${data.length-critical-high}</b> review items</p><p class="sub">The imported LGU-BP register is historical; it is not automatically an Applications record. The app cannot verify whether two records describe the same physical building without staff checking documents.</p><div class="row"><button id="integrityExport" class="btn primary">Export findings CSV</button><button id="integrityReconcile" class="btn">Open Reconcile records</button><button id="integrityRefresh" class="btn">Refresh checks</button></div></div><div class="dcard"><div class="row"><label>Issue filter <select id="integrityFilter"><option value="">All findings</option><option>Critical</option><option>High</option><option>Review</option></select></label><label style="flex:1">Search <input id="integritySearch" type="search" placeholder="e.g. Dolly, 382, APP-2026-0054"></label></div><div id="integrityRows"></div></div>`;
+ const rows=h.querySelector('#integrityRows');
+ function draw(){const f=h.querySelector('#integrityFilter').value,q=h.querySelector('#integritySearch').value.trim().toLowerCase();const show=data.filter(x=>(!f||x.severity===f)&&(!q||[x.kind,x.reference,x.detail,x.action].join(' ').toLowerCase().includes(q)));
+ rows.innerHTML=show.length?`<div class="tablewrap"><table class="dtable"><thead><tr><th>Priority</th><th style="text-align:left">Issue</th><th style="text-align:left">Record</th><th style="text-align:left">Finding / suggested review</th></tr></thead><tbody>${show.map(x=>`<tr><td>${esc(x.severity)}</td><td style="text-align:left">${esc(x.kind)}</td><td style="text-align:left">${esc(x.reference)}</td><td style="text-align:left;white-space:normal">${esc(x.detail)}<div class="muted" style="margin-top:4px">${esc(x.action)}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No findings for the selected filter. This is not a certification of data completeness.</div>'}
+ h.querySelector('#integrityFilter').onchange=draw;h.querySelector('#integritySearch').oninput=draw;
+ h.querySelector('#integrityRefresh').onclick=openIntegrityCenter;
+ h.querySelector('#integrityExport').onclick=()=>download('obo-data-integrity-'+stamp()+'.csv',csvOf(data.length?data:[{severity:'None detected',kind:'',reference:'',detail:'Automated checks only; manual verification remains necessary',action:''}]),'text/csv');
+ h.querySelector('#integrityReconcile').onclick=()=>{d.hidden=true;document.body.style.overflow='';openReconcile()};
+ draw();
+}
+window.openIntegrityCenter=openIntegrityCenter;
+
 
 </script>
 <script src="annual-v17.js?v=1.7.0"></script>
