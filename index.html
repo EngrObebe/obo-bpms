@@ -4751,6 +4751,8 @@ async function renderData(){renderBkBox();try{renderPhotoBox()}catch(e){}try{ren
 const CLASS_OPTS=[[1,"A-1 · Residential (single/duplex)"],[2,"A-2 · Residential (apartment, dormitory)"],[3,"B-1 · Hotel, motel, apartelle"],[4,"C-1 · Educational / recreational"],[5,"C-2 · Educational / recreational (malaki)"],[6,"D-1 · Institutional"],[7,"D-2 · Institutional"],[8,"D-3 · Institutional"],[9,"E-1 · Business & mercantile"],[10,"E-2 · Business & mercantile"],[11,"E-3 · Business & mercantile"],[12,"F-1 · Industrial"],[13,"G-1 · Industrial / storage"],[14,"G-2"],[15,"G-3"],[16,"G-4"],[17,"G-5"],[18,"H-1 · Assembly"],[19,"H-2"],[20,"H-3"],[21,"H-4"],[22,"I-1 · Assembly (malaki)"],[23,"J-1 · Agricultural / accessory"],[24,"J-2 · Accessory (garahe, carport)"],[25,"J-3 · Accessory (stage, tower)"]];
 const PERMIT_TYPES=["Building Permit","Occupancy Permit","Sign","Fencing","Demolition","Scaffolding","Ground Preparation","Sidewalk Enclosure","Sidewalk Construction"];
 const isOccA=a=>!!a&&a.permitType==="Occupancy Permit";
+/* duplicate check: a BP assessment and its Occupancy Permit assessment are different transactions; occupancy ones only clash with an unposted, unpaid occupancy draft for the same BP */
+function occSameKind(a){if(isOccA(A)!==isOccA(a))return false;if(!isOccA(A))return true;return String(a.bpRef||"").trim()===String(A.bpRef||"").trim()&&!a.posted&&!String(a.orNo||"").trim()}
 /* v1.8.3: occupancy assessment linked to the building permit's own assessment */
 const OCC_SKIP=["id","ctrl","date","permitType","stage","orNo","datePaid","posted","permitNo","total","op","created","updated","h10","h11","adjustment","remarks","bpRef","bpRefDate","completion","exempted","hist","appId","bpAssId","bpAssCtrl","assessor"];
 function occSrcFor(bp){bp=String(bp||"").trim();if(!bp)return null;const eq=x=>x!=null&&String(x).trim()===bp;
@@ -4880,9 +4882,9 @@ async function ctrlGuard(){
     if(r&&!confirm(`Control no. ${c} was already used in LGU-BP for ${r.name} (${r.no}).\nSave with this number anyway?`))return false;
     return true}
   /* new assessment: same applicant + project already saved? */
-  const o=assessCache.find(a=>a.id!==A.id&&a.ctrl&&same(a.family,a.first,a.project));
+  const o=assessCache.find(a=>a.id!==A.id&&a.ctrl&&occSameKind(a)&&same(a.family,a.first,a.project));
   if(o){alert(`An assessment already exists for this applicant/project: control no. ${o.ctrl}.\nOpen the saved assessment or use Applications → Reconcile records. A second assessment will NOT be created automatically.`);return false}
-  const r=REG.find(r=>r.k==="assessed"&&r.ass&&normS(r.family||r.name.split(",")[0])===fam&&(!fst||normS(r.first||r.name.split(",")[1]).startsWith(fst)));
+  const r=!isOccA(A)&&REG.find(r=>r.k==="assessed"&&r.ass&&normS(r.family||r.name.split(",")[0])===fam&&(!fst||normS(r.first||r.name.split(",")[1]).startsWith(fst)));
   if(r&&confirm(`LGU-BP already assessed ${r.name} under control no. ${r.ass}${r.project?" ("+r.project+")":""}.\n\nOK = continue with no. ${r.ass}\nCancel = new number (${ctrlMax()+1})`))A.ctrl=String(r.ass);
   return true}
 async function nextCtrl(a){
@@ -5434,7 +5436,7 @@ const KIND_CLASS={"Residential (house)":1,"Residential (apartment / for rent)":2
 const STAGE_SUR={"Clearing / excavation":"j_13","Footing / foundation":"j_14","Columns and beams":"j_15","Walls / CHB":"j_16","Roofing":"j_16","Finishing":"j_16","Completed, not yet occupied":"j_16","Completed and in use":"j_16"};
 async function assessFromPin(p){
   const linkedApp=APPS.find(x=>x.id===p.appId||x.pinId===p.id);
-  const existing=assessCache.filter(x=>x.pinId===p.id||(linkedApp&&x.appId===linkedApp.id));
+  const existing=assessCache.filter(x=>!isOccA(x)&&(x.pinId===p.id||(linkedApp&&x.appId===linkedApp.id)));
   if(existing.length){
     if(existing.length>1){alert(`This GIS pin/application has ${existing.length} assessments. Review them in Applications → Reconcile records before continuing.`);openReconcile();return}
     const x=existing[0];if(!confirm(`Existing assessment control no. ${x.ctrl||"not yet assigned"} found for this pin.\nOpen this existing assessment instead of creating a duplicate?`))return;
@@ -5472,7 +5474,7 @@ function postPreview(){const d=new Date();const yy=d.getFullYear()%100,mm=d.getM
 function postProblems(){const p=[];if(!String(A.family||"").trim())p.push("Applicant surname is missing.");if(!(+A.a0>=1))p.push("Structure units must be 1 or more.");
   if(!A.exempted&&!String(A.orNo||"").trim())p.push("Official Receipt No. is required (or tick EXEMPTED).");if(A.posted)p.push("Already posted as "+A.posted.pno+".");
   if(!A.posted&&!A.exempted&&!(opLines().total>0))p.push("The total assessment is ₱0.00 — open the assessment that has the fees.");
-  if(!A.posted){const sib=assessCache.find(x=>x.id!==A.id&&!x.posted&&(+x.total||0)>0&&((A.appId&&x.appId===A.appId)||(A.pinId&&x.pinId===A.pinId)));
+  if(!A.posted){const sib=assessCache.find(x=>x.id!==A.id&&!x.posted&&isOccA(x)===isOccA(A)&&(+x.total||0)>0&&((A.appId&&x.appId===A.appId)||(A.pinId&&x.pinId===A.pinId)));
     if(sib)p.push(`Assessment no. ${sib.ctrl} (${peso(sib.total)}) for the same applicant is not yet posted — post that one instead, or delete it first.`);
     const o=String(A.orNo||"").trim();const dup=o&&assessCache.find(x=>x.id!==A.id&&String(x.orNo||"").trim()===o);
     if(dup)p.push(`OR No. ${o} is already on assessment no. ${dup.ctrl}.`)}
@@ -8005,7 +8007,7 @@ async function importLgubpMdf(file){
   return LGUBP.build(T)}
 
 /* ================= Version, What's new, Help and printable user manual ================= */
-const APP_VERSION="1.8.3",APP_BUILD="2026-12-15";
+const APP_VERSION="1.8.4",APP_BUILD="2026-12-15";
 const WHATS_NEW=[
  ["1.7.0 — 2026-10-15",["New Annual Billing button: protected January commercial building registry and BPLO CSV coordination", "Import commercial candidate GIS pins as unverified, review occupancy and floor area per physical building", "Approve applicable fee schedule before generating one draft per building and year; no automatic official notices", "Issue assessments separately, record Treasurer-verified OR payments, track outstanding amounts and linked CAI", "Export annual ledger, OR register, backup JSON and print a reconciliation report; dedicated Firestore security rules"]],
  ["1.6.0 — 2026-10-15",["NOV tab: Field Action Center with scheduled inspections, NOV internal follow-ups, official deadline review, and annual inspection reviews", "Filters for overdue / today / next 7 days; CSV worklist and printable field schedule", "Pin Form: schedule and assign the next site visit with purpose and history; log actual inspection to close the scheduled visit", "NOV Form: internal next action, target date, and responsible staff, separate from official compliance deadline", "No automatic legal enforcement, inspection certification, or new public Firebase collections. Existing assessment and applicant QR portal remain unchanged"]],
