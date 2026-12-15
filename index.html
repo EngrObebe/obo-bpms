@@ -4751,6 +4751,31 @@ async function renderData(){renderBkBox();try{renderPhotoBox()}catch(e){}try{ren
 const CLASS_OPTS=[[1,"A-1 · Residential (single/duplex)"],[2,"A-2 · Residential (apartment, dormitory)"],[3,"B-1 · Hotel, motel, apartelle"],[4,"C-1 · Educational / recreational"],[5,"C-2 · Educational / recreational (malaki)"],[6,"D-1 · Institutional"],[7,"D-2 · Institutional"],[8,"D-3 · Institutional"],[9,"E-1 · Business & mercantile"],[10,"E-2 · Business & mercantile"],[11,"E-3 · Business & mercantile"],[12,"F-1 · Industrial"],[13,"G-1 · Industrial / storage"],[14,"G-2"],[15,"G-3"],[16,"G-4"],[17,"G-5"],[18,"H-1 · Assembly"],[19,"H-2"],[20,"H-3"],[21,"H-4"],[22,"I-1 · Assembly (malaki)"],[23,"J-1 · Agricultural / accessory"],[24,"J-2 · Accessory (garahe, carport)"],[25,"J-3 · Accessory (stage, tower)"]];
 const PERMIT_TYPES=["Building Permit","Occupancy Permit","Sign","Fencing","Demolition","Scaffolding","Ground Preparation","Sidewalk Enclosure","Sidewalk Construction"];
 const isOccA=a=>!!a&&a.permitType==="Occupancy Permit";
+/* v1.8.3: occupancy assessment linked to the building permit's own assessment */
+const OCC_SKIP=["id","ctrl","date","permitType","stage","orNo","datePaid","posted","permitNo","total","op","created","updated","h10","h11","adjustment","remarks","bpRef","bpRefDate","completion","exempted","hist","appId","bpAssId","bpAssCtrl","assessor"];
+function occSrcFor(bp){bp=String(bp||"").trim();if(!bp)return null;const eq=x=>x!=null&&String(x).trim()===bp;
+  let a=assessCache.find(x=>!isOccA(x)&&x.posted&&(eq(x.posted.pno)||eq(x.posted.key)))||assessCache.find(x=>!isOccA(x)&&eq(x.permitNo));
+  const r=REG.find(q=>isPermitRec(q)&&q.type==="BP"&&(eq(q.pno)||eq(q.no)))||null;
+  if(!a&&r&&r.ass)a=assessCache.find(x=>!isOccA(x)&&String(x.ctrl)===String(r.ass));
+  return a||r?{a:a||null,r}:null}
+function occFillFrom(t,s){if(!s)return;const r=s.r;
+  if(s.a){for(const[k,v]of Object.entries(s.a))if(!OCC_SKIP.includes(k)&&k[0]!=="_")t[k]=v&&typeof v==="object"?JSON.parse(JSON.stringify(v)):v;t.bpAssId=s.a.id;t.bpAssCtrl=s.a.ctrl||""}
+  else if(r){const nm=String(r.name||"").split(",");Object.assign(t,{family:fmUp(r.family||nm[0]||t.family||""),first:fmUp(r.first||(nm[1]||"").trim()||t.first||""),middle:fmUp(r.middle||t.middle||""),project:r.project||t.project,brgy:r.brgy||t.brgy});if(+r.area)t.a1=+r.area;t.bpAssId="";t.bpAssCtrl=""}
+  const d=r&&r.date||s.a&&s.a.posted&&s.a.posted.date;if(d&&!t.bpRefDate){try{t.bpRefDate=isoOf(d)}catch(e){}}
+  t.bpLinked=String(t.bpRef||"").trim()}
+function occAutoLink(){if(!isOccA(A))return false;const bp=String(A.bpRef||"").trim();if(!bp||A.bpLinked===bp)return false;const s=occSrcFor(bp);if(!s)return false;
+  occFillFrom(A,s);toast(s.a?`Details copied from BP assessment no. ${s.a.ctrl||"—"}`:"Details copied from the permit register (no saved assessment)");return true}
+function occLinkNote(){const bp=String(A.bpRef||"").trim();if(!bp)return"";const s=occSrcFor(bp);
+  if(!s)return `<div class="note wide" style="margin:0">BP ${esc(bp)} is not in the register or in any saved assessment, so the details must be typed in (old permit).</div>`;
+  const src=s.a?`BP assessment no. <b>${esc(s.a.ctrl||"—")}</b> (${esc([s.a.family,s.a.first].filter(Boolean).join(", "))}${s.a.project?" · "+esc(s.a.project):""}${+s.a.a1?" · "+esc(s.a.a1)+" m²":""})`:`the permit register (${esc(s.r.name||"")}${+s.r.area?" · "+esc(s.r.area)+" m²":""})`;
+  return `<div class="note wide" style="margin:0;border-color:var(--ok,#2a7)">🔗 Linked to ${src}. Owner, location, classification and floor area are taken from it. <button class="btn small" type="button" onclick="A.bpLinked='';occAutoLink();renderCalcKeepFocus()">Copy again</button></div>`}
+function occFromBpBtn(){if(isOccA(A)||!A.posted||!A.ctrl||(A.posted.pt&&A.posted.pt!=="BP"))return"";const pno=A.posted.pno||A.permitNo||"";if(!pno)return"";
+  const L=assessCache.filter(x=>isOccA(x)&&String(x.bpRef||"").trim()===pno);
+  return `<div class="note wide" style="margin:0">Building Permit <b>${esc(pno)}</b>${L.length?` · occupancy assessment(s): ${L.map(x=>esc(x.ctrl||"draft")+(+x.h10>0?" (partial "+esc(x.h10)+" m²)":"")).join(", ")}`:""}. <button class="btn small primary" type="button" onclick="newOccFromBp()">＋ Occupancy Permit assessment from this BP</button></div>`}
+function newOccFromBp(){const src=A,pno=src.posted&&src.posted.pno||src.permitNo;if(!pno)return;const t=blankAssess();t.permitType="Occupancy Permit";t.bpRef=pno;
+  occFillFrom(t,{a:src,r:REG.find(q=>isPermitRec(q)&&q.type==="BP"&&(q.pno===pno||q.no===pno))||null});
+  const ap=typeof appForAssess==="function"?appForAssess(src):null;if(ap)t.appId=ap.id;
+  openCalc(t);toast("New Occupancy Permit assessment — for partial occupancy, enter the portion's floor area in H. Occupancy")}
 function occPrevHint(){try{const bp=String(A.bpRef||"").trim();if(!bp)return"";const L=assessCache.filter(a=>a.id!==A.id&&isOccA(a)&&String(a.bpRef||"").trim()===bp&&+a.h10>0);if(!L.length)return"";
   const rows=L.map(a=>{let f=0;try{const R=BPFees.compute(toEngine(a));f=(R.sections||[]).filter(s=>s.id==="occ").reduce((t,s)=>t+s.total,0)}catch(e){}return{a,f}});const sum=rows.reduce((t,r)=>t+r.f,0);
   return `<div class="note wide" style="margin:0;border-color:var(--warn)">Earlier partial CO on BP ${esc(bp)}: ${rows.map(r=>`no. ${esc(r.a.ctrl||"—")} · ${esc(r.a.h10)} m² · occupancy fee ${peso(r.f)}${r.a.orNo?" · OR "+esc(r.a.orNo):" · not yet paid"}`).join("; ")}. ${+A.h10>0?"":`For the full CO, put <b>${peso(sum)}</b> under "Less" in section H. <button class="btn small" type="button" onclick="A.h11=${sum};renderCalc()">Use ${peso(sum)}</button>`}</div>`}catch(e){return""}}
@@ -4800,7 +4825,7 @@ function renderCalc(){
       ${isOccA(A)?`<label class="f"><span>Building permit no. of the structure</span><input data-k="bpRef" value="${esc(A.bpRef||"")}" list="occBpList" placeholder="e.g. 22-05-0013 (old permits allowed)"><datalist id="occBpList">${REG.filter(r=>r.k==="permit"&&r.type==="BP").slice(-500).map(r=>`<option value="${esc(r.pno||r.no)}">${esc(r.name)}</option>`).join("")}</datalist></label>
       <label class="f"><span>BP date issued</span><input data-k="bpRefDate" type="date" value="${esc(A.bpRefDate||"")}"></label>
       <label class="f"><span>Date of completion</span><input data-k="completion" type="date" value="${esc(A.completion||"")}"></label>
-      <div class="note wide" style="margin:0">Occupancy only: the Order of Payment carries the <b>Certificate of Occupancy fee</b> (section H, based on the floor area / project cost) and the certification fee. The building permit may be an old one (e.g. 2022) that is not in the register — type its number. <b>Post</b> opens the Certificate of Occupancy and assigns the OP no. <b>Partial occupancy:</b> enter the floor area of the portion in section H; on the later full CO, leave it blank and enter what was already paid under "Less".</div>${occPrevHint()}`:""}
+      <div class="note wide" style="margin:0">Occupancy only: the Order of Payment carries the <b>Certificate of Occupancy fee</b> (section H, based on the floor area / project cost) and the certification fee. The building permit may be an old one (e.g. 2022) that is not in the register — type its number. <b>Post</b> opens the Certificate of Occupancy and assigns the OP no. <b>Partial occupancy:</b> enter the floor area of the portion in section H; on the later full CO, leave it blank and enter what was already paid under "Less".</div>${occLinkNote()}${occPrevHint()}`:occFromBpBtn()}
       ${classWidget()}
       <label class="f"><span>Number of units (structure units)</span><input data-k="a0" data-n="1" type="number" min="1" step="1" value="${esc(A.a0)}"></label>
       <label class="f"><span>Assessment date</span><input data-k="date" type="date" value="${esc(A.date)}"></label>
@@ -4831,7 +4856,7 @@ function renderCalc(){
   $("#cForm").innerHTML=h;bindPostPanel();
   $("#cPost").disabled=!!A.posted;$("#cPost").textContent=A.posted?"Posted":"Post";
   $("#cForm").querySelectorAll("[data-k]").forEach(el=>{const ev=el.type==="checkbox"||el.type==="radio"||el.tagName==="SELECT"?"change":"input";
-    el.addEventListener(ev,()=>{const k=el.dataset.k;if(k==="stage"){A.stage=el.value;opState().inc={};renderCalcKeepFocus();return}A[k]=el.type==="checkbox"?el.checked:el.dataset.n?(el.value===""?0:+el.value):el.value;
+    el.addEventListener(ev,()=>{const k=el.dataset.k;if(k==="stage"){A.stage=el.value;opState().inc={};renderCalcKeepFocus();return}A[k]=el.type==="checkbox"?el.checked:el.dataset.n?(el.value===""?0:+el.value):el.value;if(k==="bpRef"&&occAutoLink()){renderCalcKeepFocus();return}
       if(el.type==="checkbox"||el.type==="radio"||el.tagName==="SELECT")renderCalcKeepFocus();else renderCalcSum()})});
   renderCalcSum();
   $("#cTitleSub").textContent=[A.family&&(A.family+", "+A.first),A.project,A.brgy].filter(Boolean).join(" · ")||"Based on the LGU-BP computation (NBCDO MC No. 1 s.2004)";
@@ -7980,7 +8005,7 @@ async function importLgubpMdf(file){
   return LGUBP.build(T)}
 
 /* ================= Version, What's new, Help and printable user manual ================= */
-const APP_VERSION="1.8.2",APP_BUILD="2026-12-15";
+const APP_VERSION="1.8.3",APP_BUILD="2026-12-15";
 const WHATS_NEW=[
  ["1.7.0 — 2026-10-15",["New Annual Billing button: protected January commercial building registry and BPLO CSV coordination", "Import commercial candidate GIS pins as unverified, review occupancy and floor area per physical building", "Approve applicable fee schedule before generating one draft per building and year; no automatic official notices", "Issue assessments separately, record Treasurer-verified OR payments, track outstanding amounts and linked CAI", "Export annual ledger, OR register, backup JSON and print a reconciliation report; dedicated Firestore security rules"]],
  ["1.6.0 — 2026-10-15",["NOV tab: Field Action Center with scheduled inspections, NOV internal follow-ups, official deadline review, and annual inspection reviews", "Filters for overdue / today / next 7 days; CSV worklist and printable field schedule", "Pin Form: schedule and assign the next site visit with purpose and history; log actual inspection to close the scheduled visit", "NOV Form: internal next action, target date, and responsible staff, separate from official compliance deadline", "No automatic legal enforcement, inspection certification, or new public Firebase collections. Existing assessment and applicant QR portal remain unchanged"]],
